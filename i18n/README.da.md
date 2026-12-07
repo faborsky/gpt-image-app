@@ -2,7 +2,7 @@
 
 [🇬🇧 English](../README.md) · [🇨🇿 Čeština](../README.cs.md) · [🇪🇸 Español](README.es.md) · [🇧🇷 Português](README.pt-BR.md) · [🇩🇪 Deutsch](README.de.md) · [🇫🇷 Français](README.fr.md) · [🇨🇳 简体中文](README.zh-CN.md) · [🇯🇵 日本語](README.ja.md) · [🇸🇪 Svenska](README.sv.md) · [🇳🇴 Norsk](README.nb.md) · **🇩🇰 Dansk**
 
-Et CLI til at generere billeder med OpenAI's **GPT Image**-modeller (`gpt-image-2` og søskende): enkeltbilleder eller batches, redigering ud fra referencebilleder og billedanalyse. Bygget til at blive styret af et menneske eller af en AI-agent som Claude Code. Til dig, der laver billeder i terminalen eller via en agent og vil vide, hvad hvert billede kostede.
+Et CLI til at generere billeder med OpenAI's **GPT Image**-modeller (`gpt-image-2.6` og søskende): enkeltbilleder eller batches, redigering ud fra referencebilleder og billedanalyse. Bygget til at blive styret af et menneske eller af en AI-agent som Claude Code. Til dig, der laver billeder i terminalen eller via en agent og vil vide, hvad hvert billede kostede.
 
 Billeder afregnes pr. token, og kvaliteten `high` koster omkring 35 gange mere end `low`. CLI'et viser den faktiske pris efter hvert kald og stopper kombinationer, som API'et alligevel ville afvise, før du betaler for dem.
 

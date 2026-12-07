@@ -2,7 +2,7 @@
 
 [🇬🇧 English](../README.md) · [🇨🇿 Čeština](../README.cs.md) · [🇪🇸 Español](README.es.md) · [🇧🇷 Português](README.pt-BR.md) · [🇩🇪 Deutsch](README.de.md) · [🇫🇷 Français](README.fr.md) · **🇨🇳 简体中文** · [🇯🇵 日本語](README.ja.md) · [🇸🇪 Svenska](README.sv.md) · [🇳🇴 Norsk](README.nb.md) · [🇩🇰 Dansk](README.da.md)
 
-一个用 OpenAI **GPT Image** 模型（`gpt-image-2` 等）生成图片的命令行工具：单张或批量生成、基于参考图编辑、分析图片。人可以直接用，Claude Code 这类 AI 智能体也能调用。适合在终端或通过智能体生成图片、并想知道每张图花了多少钱的人。
+一个用 OpenAI **GPT Image** 模型（`gpt-image-2.6` 等）生成图片的命令行工具：单张或批量生成、基于参考图编辑、分析图片。人可以直接用，Claude Code 这类 AI 智能体也能调用。适合在终端或通过智能体生成图片、并想知道每张图花了多少钱的人。
 
 图片按 token 计费，`high` 质量的价格大约是 `low` 的 35 倍。这个工具每次调用后都会报告真实费用，并在你付钱之前拦下 API 反正会拒绝的参数组合。
 

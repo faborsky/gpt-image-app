@@ -20,17 +20,20 @@ from gptimage.config import (
     DEFAULT_QUALITY,
     DEFAULT_RETRY_BASE_DELAY,
     DEFAULT_RETRY_MAX_DELAY,
+    GIF_DEFAULT_FRAMES,
     aspect_res_to_size,
     estimate_cost,
     get_api_key,
+    gif_frame_size,
     is_retryable_error,
     validate_aspect_ratio,
     validate_background,
     validate_background_for_model,
-    validate_input_fidelity_for_model,
+    validate_gif_options,
     validate_model,
     validate_output_format,
     validate_quality,
+    validate_quality_for_model,
     validate_reference_paths,
     validate_resolution,
 )
@@ -39,10 +42,6 @@ from gptimage.utils import get_output_path
 # Retry notices are progress diagnostics, not results — they always belong on
 # stderr, so that `--json` keeps stdout a clean, parseable payload.
 console = Console(stderr=True)
-
-# Sizes the non-flagship models accept (gpt-image-1 / 1.5 / mini): only these
-# three plus "auto". gpt-image-2 accepts arbitrary WxH.
-_FIXED_SIZES = {"square": "1024x1024", "landscape": "1536x1024", "portrait": "1024x1536"}
 
 
 @dataclass
@@ -57,22 +56,10 @@ class GenerationResult:
     size: str | None = None
     attempts: int = 0
     reference_count: int = 0
-    input_fidelity: str | None = None
 
 
 class ImageGenerationError(Exception):
     """Error during image generation."""
-
-
-def _snap_size_for_model(size: str, model: str) -> str:
-    """gpt-image-2 takes any WxH; other models only 3 fixed sizes. Snap to nearest."""
-    if model == "gpt-image-2":
-        return size
-    w, h = (int(x) for x in size.split("x"))
-    ratio = w / h
-    if 0.9 <= ratio <= 1.1:
-        return _FIXED_SIZES["square"]
-    return _FIXED_SIZES["landscape"] if ratio > 1.1 else _FIXED_SIZES["portrait"]
 
 
 class ImageGenerator:
@@ -105,7 +92,9 @@ class ImageGenerator:
         output_format: str = DEFAULT_OUTPUT_FORMAT,
         quality: str = DEFAULT_QUALITY,
         background: str = DEFAULT_BACKGROUND,
-        input_fidelity: str | None = None,
+        complexity: str | None = None,
+        frame_count: int | None = None,
+        frame_duration_ms: int | None = None,
     ) -> GenerationResult:
         """
         Generate a single image, optionally guided by one or more reference images.
@@ -113,6 +102,9 @@ class ImageGenerator:
         Passing several references is how compositing works — e.g. one image of a
         product plus one of the target scene. They are billed as input image tokens,
         so more references means a higher cost per call.
+
+        With output_format="gif" (GPT-Image-2.6 only) the result is an animated GIF;
+        `resolution` is ignored and each frame is sized to fit the sheet budget.
         """
         references = list(reference_paths or [])
 
@@ -131,22 +123,19 @@ class ImageGenerator:
         # Catch impossible parameter/model combinations before spending a call.
         try:
             validate_background_for_model(background, self._model, output_format)
-            validate_input_fidelity_for_model(input_fidelity, self._model)
+            validate_quality_for_model(quality, self._model)
+            validate_gif_options(
+                self._model, output_format, complexity, frame_count, frame_duration_ms
+            )
         except ValueError as e:
             return GenerationResult(success=False, error_message=str(e))
 
-        if input_fidelity and not references:
-            return GenerationResult(
-                success=False,
-                error_message=(
-                    "input_fidelity only applies when editing reference images. "
-                    "Pass at least one reference, or drop the flag."
-                ),
-            )
-
         output_dir.mkdir(parents=True, exist_ok=True)
 
-        size = _snap_size_for_model(aspect_res_to_size(aspect_ratio, resolution), self._model)
+        if output_format == "gif":
+            size = gif_frame_size(aspect_ratio, frame_count or GIF_DEFAULT_FRAMES)
+        else:
+            size = aspect_res_to_size(aspect_ratio, resolution)
 
         last_error: str | None = None
         for attempt in range(self._max_retries):
@@ -162,7 +151,9 @@ class ImageGenerator:
                     background=background,
                     aspect_ratio=aspect_ratio,
                     resolution=resolution,
-                    input_fidelity=input_fidelity,
+                    complexity=complexity,
+                    frame_count=frame_count,
+                    frame_duration_ms=frame_duration_ms,
                 )
                 result.attempts = attempt + 1
                 return result
@@ -227,7 +218,9 @@ class ImageGenerator:
         background: str,
         aspect_ratio: str,
         resolution: str,
-        input_fidelity: str | None = None,
+        complexity: str | None = None,
+        frame_count: int | None = None,
+        frame_duration_ms: int | None = None,
     ) -> GenerationResult:
         common: dict = {
             "model": self._model,
@@ -238,6 +231,16 @@ class ImageGenerator:
             "output_format": output_format,
             "n": 1,
         }
+        # GPT-Image-2.6 fields the installed SDK may not type yet — sent as extra body.
+        extra: dict = {}
+        if complexity:
+            extra["complexity"] = complexity
+        if output_format == "gif":
+            extra["frame_count"] = frame_count or GIF_DEFAULT_FRAMES
+            if frame_duration_ms:
+                extra["frame_duration_ms"] = frame_duration_ms
+        if extra:
+            common["extra_body"] = extra
 
         if reference_paths:
             # The edit endpoint takes a list of file handles — that list is what makes
@@ -245,8 +248,6 @@ class ImageGenerator:
             # handle even if the call raises, which matters because retries reopen them.
             with ExitStack() as stack:
                 handles = [stack.enter_context(open(path, "rb")) for path in reference_paths]
-                if input_fidelity:
-                    common["input_fidelity"] = input_fidelity
                 response = self._client.images.edit(image=handles, **common)
         else:
             response = self._client.images.generate(**common)
@@ -282,5 +283,4 @@ class ImageGenerator:
             cost_source=source,
             size=size,
             reference_count=len(reference_paths),
-            input_fidelity=input_fidelity,
         )

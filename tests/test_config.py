@@ -6,26 +6,30 @@ import pytest
 
 from gptimage import config
 from gptimage.config import (
+    DEFAULT_MODEL,
     FALLBACK_COST,
+    GPT_IMAGE_2_6_MODELS,
     MAX_LONG_EDGE,
     MAX_REFERENCE_BYTES,
     MAX_REFERENCE_IMAGES,
     MAX_SHORT_EDGE,
     MIN_PIXELS,
     MODEL_PRICING,
-    MODELS_WITHOUT_INPUT_FIDELITY,
+    MODELS_WITH_EXTENDED_QUALITY,
     MODELS_WITHOUT_TRANSPARENCY,
     VALID_ASPECT_RATIOS,
-    VALID_INPUT_FIDELITY,
+    VALID_COMPLEXITIES,
     VALID_MODELS,
     VALID_QUALITIES,
     aspect_res_to_size,
     estimate_cost,
+    gif_frame_size,
     is_retryable_error,
     validate_background_for_model,
-    validate_input_fidelity_for_model,
+    validate_gif_options,
     validate_model,
     validate_quality,
+    validate_quality_for_model,
     validate_reference_paths,
 )
 
@@ -103,9 +107,15 @@ class TestPricing:
             high = estimate_cost(model, "high")[0]
             assert low < medium < high, f"{model} tiers must increase in price"
 
-    def test_mini_is_the_cheapest_model(self) -> None:
-        costs = {m: estimate_cost(m, "high")[0] for m in VALID_MODELS}
-        assert min(costs, key=costs.get) == "gpt-image-1-mini"
+    def test_all_current_models_share_the_official_token_rates(self) -> None:
+        # Source: https://developers.openai.com/api/docs/pricing (verified 2026-12-07)
+        for model in VALID_MODELS:
+            assert MODEL_PRICING[model] == {"in": 8.0, "out": 30.0}, model
+
+    @pytest.mark.parametrize("quality", ["xhigh", "max"])
+    def test_extended_tiers_fall_back_to_the_high_estimate(self, quality: str) -> None:
+        model = "gpt-image-2.6-sunburst"
+        assert estimate_cost(model, quality)[0] == estimate_cost(model, "high")[0]
 
     def test_unknown_model_falls_back_to_the_default(self) -> None:
         assert estimate_cost("gpt-image-99", "high")[0] == estimate_cost("gpt-image-2", "high")[0]
@@ -125,10 +135,13 @@ class TestTransparencyGuard:
     def test_alpha_containers_are_allowed_everywhere(self, model: str, output_format: str) -> None:
         validate_background_for_model("transparent", model, output_format)
 
+    @pytest.mark.parametrize("output_format", ["jpeg", "gif"])
     @pytest.mark.parametrize("model", sorted(VALID_MODELS))
-    def test_jpeg_cannot_carry_transparency(self, model: str) -> None:
+    def test_non_alpha_formats_cannot_carry_transparency(
+        self, model: str, output_format: str
+    ) -> None:
         with pytest.raises(ValueError, match="png or webp"):
-            validate_background_for_model("transparent", model, "jpeg")
+            validate_background_for_model("transparent", model, output_format)
 
     def test_the_guard_still_fires_for_a_model_without_support(
         self, monkeypatch: pytest.MonkeyPatch
@@ -154,9 +167,20 @@ class TestValidators:
             validate_model("dall-e-3")
 
     def test_quality_tiers(self) -> None:
-        assert VALID_QUALITIES == {"low", "medium", "high", "auto"}
+        assert VALID_QUALITIES == {"low", "medium", "high", "xhigh", "max", "auto"}
         with pytest.raises(ValueError, match="Invalid quality"):
             validate_quality("ultra")
+
+    @pytest.mark.parametrize(
+        "model", ["gpt-image-1", "gpt-image-1.5", "gpt-image-1-mini"]
+    )
+    def test_shut_down_models_are_rejected(self, model: str) -> None:
+        # The API answers "The model '…' does not exist" (verified live 2026-12-07).
+        with pytest.raises(ValueError, match="Invalid model"):
+            validate_model(model)
+
+    def test_default_is_gpt_image_2_6_sunburst(self) -> None:
+        assert DEFAULT_MODEL == "gpt-image-2.6-sunburst"
 
 
 class TestRetryClassification:
@@ -196,36 +220,76 @@ class TestOutputStreamDiscipline:
         assert console.stderr is True, "generator console must write to stderr"
 
 
-class TestInputFidelityGuard:
-    """gpt-image-2 answers 400 for input_fidelity; older models accept it."""
+class TestExtendedQuality:
+    """xhigh / max exist on Sunburst and Flare (2.5, 2.6); gpt-image-2 stops at high."""
 
-    @pytest.mark.parametrize("value", ["high", "low"])
-    def test_gpt_image_2_rejects_it(self, value: str) -> None:
-        with pytest.raises(ValueError, match="does not support input_fidelity"):
-            validate_input_fidelity_for_model(value, "gpt-image-2")
+    @pytest.mark.parametrize("quality", ["xhigh", "max"])
+    @pytest.mark.parametrize("model", sorted(MODELS_WITH_EXTENDED_QUALITY))
+    def test_sunburst_and_flare_accept_it(self, model: str, quality: str) -> None:
+        validate_quality_for_model(quality, model)
 
-    def test_error_explains_the_alternative(self) -> None:
-        with pytest.raises(ValueError) as exc:
-            validate_input_fidelity_for_model("high", "gpt-image-2")
-        message = str(exc.value)
-        assert "high fidelity" in message, "should explain why the knob is redundant there"
-        assert "gpt-image-1.5" in message, "should name a model that accepts it"
+    @pytest.mark.parametrize("quality", ["xhigh", "max"])
+    def test_gpt_image_2_rejects_it(self, quality: str) -> None:
+        with pytest.raises(ValueError, match="up to 'high'"):
+            validate_quality_for_model(quality, "gpt-image-2")
 
-    @pytest.mark.parametrize("model", sorted(VALID_MODELS - MODELS_WITHOUT_INPUT_FIDELITY))
-    @pytest.mark.parametrize("value", ["high", "low"])
-    def test_older_models_accept_it(self, model: str, value: str) -> None:
-        validate_input_fidelity_for_model(value, model)
-
-    def test_none_is_always_fine(self) -> None:
+    @pytest.mark.parametrize("quality", ["low", "medium", "high", "auto"])
+    def test_basic_tiers_work_everywhere(self, quality: str) -> None:
         for model in VALID_MODELS:
-            validate_input_fidelity_for_model(None, model)
+            validate_quality_for_model(quality, model)
 
-    def test_rejects_unknown_value(self) -> None:
-        with pytest.raises(ValueError, match="Invalid input fidelity"):
-            validate_input_fidelity_for_model("medium", "gpt-image-1.5")
 
-    def test_valid_values_are_exactly_high_and_low(self) -> None:
-        assert VALID_INPUT_FIDELITY == {"high", "low"}
+class TestGpt26Options:
+    """complexity and GIF output are GPT-Image-2.6 only; GIF params need GIF output."""
+
+    def test_complexity_values(self) -> None:
+        assert VALID_COMPLEXITIES == {"low", "medium", "high"}
+
+    @pytest.mark.parametrize("model", sorted(GPT_IMAGE_2_6_MODELS))
+    def test_2_6_accepts_complexity_and_gif(self, model: str) -> None:
+        validate_gif_options(model, "gif", "low", 9, 200)
+
+    @pytest.mark.parametrize("model", sorted(VALID_MODELS - GPT_IMAGE_2_6_MODELS))
+    def test_older_models_reject_gif(self, model: str) -> None:
+        # API: "GIF output is not enabled for the model …" (verified live 2026-12-07)
+        with pytest.raises(ValueError, match="GIF output is only available"):
+            validate_gif_options(model, "gif", None, None, None)
+
+    @pytest.mark.parametrize("model", sorted(VALID_MODELS - GPT_IMAGE_2_6_MODELS))
+    def test_older_models_reject_complexity(self, model: str) -> None:
+        with pytest.raises(ValueError, match="GPT-Image-2.6 setting"):
+            validate_gif_options(model, "png", "low", None, None)
+
+    def test_frame_settings_need_gif_output(self) -> None:
+        with pytest.raises(ValueError, match="only apply to GIF"):
+            validate_gif_options("gpt-image-2.6-flare", "png", None, 9, None)
+
+    @pytest.mark.parametrize("frames", [1, 17])
+    def test_frame_count_range(self, frames: int) -> None:
+        with pytest.raises(ValueError, match="frame_count"):
+            validate_gif_options("gpt-image-2.6-flare", "gif", None, frames, None)
+
+    @pytest.mark.parametrize("ms", [10, 2001])
+    def test_frame_duration_range(self, ms: int) -> None:
+        with pytest.raises(ValueError, match="frame_duration_ms"):
+            validate_gif_options("gpt-image-2.6-flare", "gif", None, None, ms)
+
+
+class TestGifFrameSize:
+    """All frames share one sprite sheet, so frames x frame area must fit the budget."""
+
+    @pytest.mark.parametrize("aspect", sorted(VALID_ASPECT_RATIOS))
+    @pytest.mark.parametrize("frames", range(2, 17))
+    def test_sheet_fits_the_budget(self, aspect: str, frames: int) -> None:
+        w, h = (int(x) for x in gif_frame_size(aspect, frames).split("x"))
+        assert w % 16 == 0 and h % 16 == 0
+        assert w * h <= 960 * 960, "2 frames at 1072x1072 were rejected live"
+        assert w * h * frames <= 8_294_400
+
+    def test_live_verified_cases(self) -> None:
+        # 16 frames: 672x672 passed live, 768x768 failed.
+        w, _ = (int(x) for x in gif_frame_size("1:1", 16).split("x"))
+        assert 672 <= w < 768
 
 
 class TestReferenceLimits:

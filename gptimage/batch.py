@@ -29,7 +29,7 @@ from gptimage.config import (
     SUPPORTED_IMAGE_FORMATS,
     VALID_ASPECT_RATIOS,
     VALID_BACKGROUNDS,
-    VALID_INPUT_FIDELITY,
+    VALID_COMPLEXITIES,
     VALID_OUTPUT_FORMATS,
     VALID_QUALITIES,
     VALID_RESOLUTIONS,
@@ -52,7 +52,9 @@ class JobConfig:
     output_name: str | None = None
     reference_paths: list[Path] = field(default_factory=list)
     output_format: str = DEFAULT_OUTPUT_FORMAT
-    input_fidelity: str | None = None
+    complexity: str | None = None
+    frame_count: int | None = None
+    frame_duration_ms: int | None = None
 
 
 @dataclass
@@ -131,7 +133,9 @@ class BatchProcessor:
                     output_format=job.output_format,
                     quality=job.quality,
                     background=job.background,
-                    input_fidelity=job.input_fidelity,
+                    complexity=job.complexity,
+                    frame_count=job.frame_count,
+                    frame_duration_ms=job.frame_duration_ms,
                 )
                 result.results.append((job, gen_result))
 
@@ -168,7 +172,9 @@ def parse_job_file(job_file: Path) -> BatchConfig:
     d_quality = defaults.get("quality", DEFAULT_QUALITY)
     d_background = defaults.get("background", DEFAULT_BACKGROUND)
     d_format = defaults.get("format", DEFAULT_OUTPUT_FORMAT)
-    d_input_fidelity = defaults.get("input_fidelity")
+    d_complexity = defaults.get("complexity")
+    d_frames = defaults.get("frame_count")
+    d_frame_ms = defaults.get("frame_duration_ms")
 
     jobs: list[JobConfig] = []
     for i, job_data in enumerate(data["jobs"]):
@@ -187,7 +193,9 @@ def parse_job_file(job_file: Path) -> BatchConfig:
                 output_name=job_data.get("output_name"),
                 reference_paths=_reference_paths(job_data),
                 output_format=job_data.get("format", d_format),
-                input_fidelity=job_data.get("input_fidelity", d_input_fidelity),
+                complexity=job_data.get("complexity", d_complexity),
+                frame_count=job_data.get("frame_count", d_frames),
+                frame_duration_ms=job_data.get("frame_duration_ms", d_frame_ms),
             )
         )
     return BatchConfig(jobs=jobs)
@@ -238,6 +246,9 @@ def validate_job_file(job_file: Path) -> list[str]:
         _check(errors, defaults, "quality", VALID_QUALITIES, "default ")
         _check(errors, defaults, "background", VALID_BACKGROUNDS, "default ")
         _check(errors, defaults, "format", VALID_OUTPUT_FORMATS, "default ")
+        _check(errors, defaults, "complexity", VALID_COMPLEXITIES, "default ")
+        _check_removed(errors, defaults, "default ")
+        _check_ints(errors, defaults, "default ")
 
     for i, job in enumerate(data["jobs"]):
         n = i + 1
@@ -258,7 +269,9 @@ def validate_job_file(job_file: Path) -> list[str]:
         if "output_name" in job and not isinstance(job["output_name"], str):
             errors.append(f"Job {n}: 'output_name' must be a string")
 
-        _check(errors, job, "input_fidelity", VALID_INPUT_FIDELITY, f"Job {n}: ")
+        _check(errors, job, "complexity", VALID_COMPLEXITIES, f"Job {n}: ")
+        _check_removed(errors, job, f"Job {n}: ")
+        _check_ints(errors, job, f"Job {n}: ")
 
         for key in ("reference_path", "reference_paths"):
             if key not in job:
@@ -295,6 +308,22 @@ def validate_job_file(job_file: Path) -> list[str]:
                         f"{MAX_REFERENCE_BYTES // 1024 // 1024} MB)"
                     )
     return errors
+
+
+def _check_removed(errors: list[str], obj: dict, prefix: str) -> None:
+    """input_fidelity was removed in 1.3.0 — no current model accepts it."""
+    if "input_fidelity" in obj:
+        errors.append(
+            f"{prefix}'input_fidelity' is no longer supported: every current model "
+            "processes references at high fidelity and rejects the parameter. Remove it."
+        )
+
+
+def _check_ints(errors: list[str], obj: dict, prefix: str) -> None:
+    """GIF frame settings must be whole numbers (ranges are checked at generation)."""
+    for key in ("frame_count", "frame_duration_ms"):
+        if key in obj and (not isinstance(obj[key], int) or isinstance(obj[key], bool)):
+            errors.append(f"{prefix}'{key}' must be an integer")
 
 
 def _check(errors: list[str], obj: dict, key: str, valid: set[str], prefix: str) -> None:

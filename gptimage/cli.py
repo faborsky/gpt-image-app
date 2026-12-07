@@ -20,24 +20,26 @@ from gptimage.config import (
     DEFAULT_OUTPUT_FORMAT,
     DEFAULT_QUALITY,
     DEFAULT_RESOLUTION,
+    GIF_DEFAULT_FRAMES,
     MAX_REFERENCE_BYTES,
     MAX_REFERENCE_IMAGES,
     SUPPORTED_IMAGE_FORMATS,
     VALID_ASPECT_RATIOS,
     VALID_BACKGROUNDS,
-    VALID_INPUT_FIDELITY,
+    VALID_COMPLEXITIES,
     VALID_MODELS,
     VALID_OUTPUT_FORMATS,
     VALID_QUALITIES,
     VALID_RESOLUTIONS,
     ConfigError,
     aspect_res_to_size,
+    gif_frame_size,
 )
 from gptimage.generator import ImageGenerator
 
 app = typer.Typer(
     name="gptimage",
-    help="CLI for image generation via OpenAI GPT Image models (gpt-image-2 and siblings).",
+    help="CLI for image generation via OpenAI GPT Image models (gpt-image-2.6 and siblings).",
     add_completion=False,
 )
 console = Console()
@@ -104,10 +106,10 @@ def validate_model_callback(value: str) -> str:
     return _validate_choice(value, VALID_MODELS, "model")
 
 
-def validate_input_fidelity_callback(value: str | None) -> str | None:
+def validate_complexity_callback(value: str | None) -> str | None:
     if value is None:
         return None
-    return _validate_choice(value, VALID_INPUT_FIDELITY, "input fidelity")
+    return _validate_choice(value, VALID_COMPLEXITIES, "complexity")
 
 
 def validate_references_callback(value: list[Path] | None) -> list[Path] | None:
@@ -151,14 +153,17 @@ def generate(
     ] = DEFAULT_RESOLUTION,
     quality: Annotated[
         str,
-        typer.Option("--quality", "-q", help="Quality (low, medium, high, auto)",
+        typer.Option("--quality", "-q",
+                     help="Quality (low, medium, high, xhigh, max, auto). "
+                          "xhigh/max: Sunburst and Flare only",
                      callback=validate_quality_callback),
     ] = DEFAULT_QUALITY,
     model: Annotated[
         str,
         typer.Option(
             "--model", "-m",
-            help="Model (gpt-image-2, gpt-image-1.5, gpt-image-1-mini, gpt-image-1)",
+            help="Model (gpt-image-2.6-sunburst, gpt-image-2.6-flare, "
+                 "gpt-image-2.5-sunburst, gpt-image-2.5-flare, gpt-image-2)",
             callback=validate_model_callback,
         ),
     ] = DEFAULT_MODEL,
@@ -175,7 +180,8 @@ def generate(
     ] = None,
     format: Annotated[
         str,
-        typer.Option("--format", "-f", help="Output format (png, webp, jpeg)",
+        typer.Option("--format", "-f",
+                     help="Output format (png, webp, jpeg, gif). gif = animated, 2.6 only",
                      callback=validate_format_callback),
     ] = DEFAULT_OUTPUT_FORMAT,
     reference: Annotated[
@@ -187,14 +193,22 @@ def generate(
             callback=validate_references_callback,
         ),
     ] = None,
-    input_fidelity: Annotated[
+    complexity: Annotated[
         str | None,
         typer.Option(
-            "--input-fidelity", "-if",
-            help="How strongly to preserve reference detail: high | low. "
-                 "Not supported by gpt-image-2, which is always high.",
-            callback=validate_input_fidelity_callback,
+            "--complexity", "-c",
+            help="GPT-Image-2.6 planning depth: low | medium | high (API default high). "
+                 "low suits focused edits, high dense text and layouts. No extra fee.",
+            callback=validate_complexity_callback,
         ),
+    ] = None,
+    frames: Annotated[
+        int | None,
+        typer.Option("--frames", help=f"GIF only: frame count 2–16 (default {GIF_DEFAULT_FRAMES})"),
+    ] = None,
+    frame_ms: Annotated[
+        int | None,
+        typer.Option("--frame-ms", help="GIF only: milliseconds per frame 20–2000 (default 200)"),
     ] = None,
     json_output: Annotated[
         bool,
@@ -213,16 +227,22 @@ def generate(
             console.print(f"[red]Configuration error: {e}[/red]")
         raise typer.Exit(code=1) from e
 
-    size = aspect_res_to_size(aspect, resolution)
+    if format == "gif":
+        size = gif_frame_size(aspect, frames or GIF_DEFAULT_FRAMES)
+    else:
+        size = aspect_res_to_size(aspect, resolution)
     out.print("[blue]Generating image (OpenAI GPT Image)...[/blue]")
     out.print(f"  Model: {model}")
     out.print(f"  Prompt: {prompt}")
     out.print(f"  Aspect / resolution: {aspect} @ {resolution}  ->  {size} px")
     out.print(f"  Quality: {quality}   Format: {format.upper()}   Background: {background}")
+    if complexity:
+        out.print(f"  Complexity: {complexity}")
+    if format == "gif":
+        n_frames = frames or GIF_DEFAULT_FRAMES
+        out.print(f"  Frames: {n_frames} x {frame_ms or 200} ms (frame size {size})")
     if reference:
         out.print(f"  References ({len(reference)}): {', '.join(str(p) for p in reference)}")
-        if input_fidelity:
-            out.print(f"  Input fidelity: {input_fidelity}")
 
     result = generator.generate(
         prompt=prompt,
@@ -234,7 +254,9 @@ def generate(
         output_format=format,
         quality=quality,
         background=background,
-        input_fidelity=input_fidelity,
+        complexity=complexity,
+        frame_count=frames,
+        frame_duration_ms=frame_ms,
     )
 
     if result.success:
@@ -254,7 +276,8 @@ def generate(
                     "cost_source": result.cost_source,
                     "attempts": result.attempts,
                     "reference_count": result.reference_count,
-                    "input_fidelity": result.input_fidelity,
+                    "complexity": complexity,
+                    "frame_count": (frames or GIF_DEFAULT_FRAMES) if format == "gif" else None,
                 }
             )
         else:

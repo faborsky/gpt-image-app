@@ -1,6 +1,6 @@
 # GPT Image — CLI for OpenAI GPT Image models
 
-Python CLI that generates images through OpenAI's Image API (`gpt-image-2` and siblings). Built to be driven by a human **and** by an AI agent: `--json` I/O, parseable errors, real cost from the API's token usage, and retry logic that distinguishes transient failures from hard ones.
+Python CLI that generates images through OpenAI's Image API (`gpt-image-2.6` and siblings). Built to be driven by a human **and** by an AI agent: `--json` I/O, parseable errors, real cost from the API's token usage, and retry logic that distinguishes transient failures from hard ones.
 
 ## Setup
 
@@ -15,7 +15,7 @@ Python CLI that generates images through OpenAI's Image API (`gpt-image-2` and s
 
 | File | Responsibility |
 |---|---|
-| `gptimage/config.py` | Model IDs, **pricing**, `aspect_res_to_size()`, validators, **transparency guard**, **retry classification** |
+| `gptimage/config.py` | Model IDs, **pricing**, `aspect_res_to_size()`, `gif_frame_size()`, validators (transparency, quality tier, 2.6-only options), **retry classification** |
 | `gptimage/generator.py` | `images.generate` / `images.edit`, base64 decode, real cost from `usage`, retry/backoff with jitter |
 | `gptimage/batch.py` | Job file parse/validate, sequential runner, cost totals |
 | `gptimage/cli.py` | Typer commands (`generate`, `batch`, `validate`, `describe`), human + `--json` output |
@@ -25,7 +25,7 @@ Python CLI that generates images through OpenAI's Image API (`gpt-image-2` and s
 
 **Full flag reference + worked examples: [README.md](README.md).**
 
-- `generate "PROMPT"` — one image. `-a` ratio, `-r` resolution, `-q` quality, `-m` model, `-b` background, `-f` format, `-o` dir, `-n` name, `-ref` reference, `--json`
+- `generate "PROMPT"` — one image or animated GIF. `-a` ratio, `-r` resolution, `-q` quality, `-m` model, `-c` complexity, `-b` background, `-f` format (incl. `gif`), `--frames`, `--frame-ms`, `-o` dir, `-n` name, `-ref` reference, `--json`
 - `batch <job.json>` — many images sequentially. `-m`, `-o`, `-d` delay, `--json`
 - `validate <job.json>` — offline structural check, **no API calls, no cost**
 - `describe <image>` — analyse an image into a reusable prompt. `--detailed`
@@ -33,22 +33,23 @@ Python CLI that generates images through OpenAI's Image API (`gpt-image-2` and s
 ## Models
 
 ```python
-MODEL_NAME = "gpt-image-2"              # default; arbitrary sizes + transparency (preview)
+MODEL_NAME = "gpt-image-2.6-sunburst"   # default since 1.3.0 (OpenAI's pick for new integrations)
 DESCRIBE_MODEL_NAME = "gpt-5.4-mini"    # vision model behind `describe`
 ```
 
-Also selectable: `gpt-image-1.5`, `gpt-image-1-mini` (cheapest), `gpt-image-1` (legacy). All four verified present via `models.list()` on 2026-07-25.
+Also selectable: `gpt-image-2.6-flare`, `gpt-image-2.5-sunburst`, `gpt-image-2.5-flare`, `gpt-image-2`. **`gpt-image-1*` are shut down** ("model does not exist", 2026-12-07) — don't re-add them. Only 2.6 has GIF + `complexity`; only Sunburst/Flare have `xhigh`/`max`.
 
 ## ⚠️ Critical for automation (read before scripting)
 
-- **Transparency now works on every model, `gpt-image-2` included** — it shipped there **in preview on 2026-08-20** and was verified live on 2026-08-23 (RGBA on `generate` and on `-ref` edits, PNG and WebP). The old "route transparency to `gpt-image-1.5`" workaround is obsolete; don't reintroduce it. `MODELS_WITHOUT_TRANSPARENCY` is now empty but the guard stays as a mechanism. What `validate_background_for_model()` still enforces: **transparency never fits in a JPEG** (no alpha channel) — caught locally, API answers `400 invalid_transparent_background_output_format`.
-- **`gpt-image-2` has an undocumented ~1 MP minimum pixel budget.** Sizes below it fail with "below the current minimum pixel budget" — found in live testing, absent from the docs. This is why `aspect_res_to_size()` sizes by **AREA, not long edge**: 16:9 @ 1K by long edge would be 1024×576 = 0.59 MP and would be rejected. Do not "simplify" that function.
-- **Quality is the dominant cost lever: `high` ≈ 35× `low`** ($0.211 vs $0.006 at 1024²). Draft on `low`, final on `high`. This matters far more than resolution.
+- **Transparency works on every model** (png/webp; re-verified on 2.6-sunburst 2026-12-07). `MODELS_WITHOUT_TRANSPARENCY` is now empty but the guard stays as a mechanism. What `validate_background_for_model()` still enforces: **transparency never fits in a JPEG** (no alpha channel) — caught locally, API answers `400 invalid_transparent_background_output_format`.
+- **Minimum pixel budget.** Sizes below it fail with "below the current minimum pixel budget" (docs: 655,360 px; the CLI keeps 1K above ~1 MP). This is why `aspect_res_to_size()` sizes by **AREA, not long edge**: 16:9 @ 1K by long edge would be 1024×576 = 0.59 MP and would be rejected. Do not "simplify" that function.
+- **Quality is the dominant cost lever: `high` ≈ 35× `low`** on gpt-image-2 ($0.211 vs $0.006 at 1024²). **GPT-Image-2.6 at `low` costs ~$0.026 (849 out tokens)** — ~4× gpt-image-2; cheap volume drafts → `-m gpt-image-2 -q low`.
+- **GIF = one sprite sheet under the request pixel budget.** `gif_frame_size()` caps frames at 960² and 8 MP / frames (mapped live, `docs/api-notes.md`). Don't size GIF frames with `aspect_res_to_size()`.
+- **Probing the API with "invalid" requests can still bill.** An out-of-range `frame_duration_ms` did not stop GIF generation (12 GIFs billed on 2026-12-07). Only schema errors (bad `quality`/`size`, `output_compression` on GIF) are safe probes — and a schema error does NOT prove a model exists.
 - **Cost comes from the API's real `usage` when available**, falling back to a published per-image table. `cost_source` in the JSON says which — `actual (…)` vs `estimate (…)`. Report the actual figure, not the estimate.
 - **`--json` writes only the result to stdout; all prose goes to stderr.** On failure: `{"success": false, "error": …}` plus non-zero exit.
 - **Retry classification lives in `is_retryable_error()`.** 429 + 5xx and network timeouts retry with exponential backoff **plus jitter** (capped 60 s); 400/401/403/404 fail immediately. It reads `.status_code` (OpenAI SDK's `APIStatusError`) and falls back to `.code`.
 - **This endpoint really does return 500s.** During the 1.0.0 work OpenAI returned 500 for every model and both the image and chat endpoints for a sustained stretch. Sporadic 500s are normal operation, not a bug in the caller — which is exactly why 5xx is retryable.
-- **Non-gpt-image-2 models take only 3 fixed sizes**; `_snap_size_for_model()` snaps to the nearest square/landscape/portrait.
 - **Run `validate` before any large batch.** Free and offline.
 - **Image models are metered in IPM (images per minute)** as well as RPM/TPM. If a batch hits 429, raise `--delay` rather than adding parallelism.
 

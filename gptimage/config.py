@@ -1,8 +1,8 @@
 """Configuration module for the GPT Image CLI (OpenAI GPT Image models).
 
-Uses an aspect-ratio + resolution vocabulary (-a / -r) rather than raw pixel sizes,
-so the same flags work across models that accept arbitrary dimensions (gpt-image-2)
-and models limited to three fixed sizes (gpt-image-1 / 1.5 / mini).
+Uses an aspect-ratio + resolution vocabulary (-a / -r) rather than raw pixel sizes;
+every current model (gpt-image-2, 2.5, 2.6) accepts arbitrary WxH within the same
+constraints, so one mapping serves them all.
 """
 
 from __future__ import annotations
@@ -21,32 +21,35 @@ load_dotenv()
 # API Configuration
 OPENAI_API_KEY_ENV = "OPENAI_API_KEY"
 
-# Image generation model. Default = current flagship (gpt-image-2, 2026).
-# Alternatives selectable via --model: gpt-image-1.5, gpt-image-1-mini, gpt-image-1.
-MODEL_NAME = "gpt-image-2"
+# Image generation model. Default = GPT-Image-2.6 Sunburst ("detailed visual work"),
+# which OpenAI recommends for new integrations. Flare is the "fast iteration" sibling.
+# gpt-image-1 / 1.5 / 1-mini are shut down — the API answers "The model '…' does not
+# exist" (verified live 2026-12-07), so they are no longer offered.
+MODEL_NAME = "gpt-image-2.6-sunburst"
 # Vision model used by the `describe` command for image analysis. gpt-5 (2025-08) is
 # superseded; gpt-5.4-mini is the cheap current vision model ($0.75/$4.50 per 1M).
 DESCRIBE_MODEL_NAME = "gpt-5.4-mini"
 
 # Per-1M-token prices (USD), source: https://developers.openai.com/api/docs/pricing
-# (verified 2026-07-25). Images are billed as tokens: input (text + any reference
-# image) plus image output tokens.
+# (verified 2026-12-07). Images are billed as tokens: input (text + any reference
+# image) plus image output tokens. All current models share the same rates; they
+# differ in how many tokens they spend at the same quality setting.
 MODEL_PRICING: dict[str, dict[str, float]] = {
+    "gpt-image-2.6-sunburst": {"in": 8.0, "out": 30.0},
+    "gpt-image-2.6-flare": {"in": 8.0, "out": 30.0},
+    "gpt-image-2.5-sunburst": {"in": 8.0, "out": 30.0},
+    "gpt-image-2.5-flare": {"in": 8.0, "out": 30.0},
     "gpt-image-2": {"in": 8.0, "out": 30.0},
-    "gpt-image-1.5": {"in": 8.0, "out": 32.0},
-    "gpt-image-1-mini": {"in": 2.5, "out": 8.0},
-    "gpt-image-1": {"in": 10.0, "out": 40.0},
 }
 
-# Published per-image prices at 1024x1024, used when the API returns no usage data.
-# gpt-image-2 figures are the official ones from the image generation guide;
-# the others are derived from the token rates above and are rough.
+# Per-image prices at 1024x1024, used only when the API returns no usage data.
+# gpt-image-2 figures are the official ones from the image generation guide. OpenAI
+# publishes no per-image table for 2.5 / 2.6 (only an interactive calculator), so they
+# reuse the gpt-image-2 figures as a rough proxy — the label says "estimate".
 # Source: https://developers.openai.com/api/docs/guides/image-generation
+_GPT_IMAGE_2_PER_IMAGE = {"low": 0.006, "medium": 0.053, "high": 0.211}
 FALLBACK_COST: dict[str, dict[str, float]] = {
-    "gpt-image-2": {"low": 0.006, "medium": 0.053, "high": 0.211},
-    "gpt-image-1.5": {"low": 0.009, "medium": 0.034, "high": 0.133},
-    "gpt-image-1-mini": {"low": 0.005, "medium": 0.011, "high": 0.036},
-    "gpt-image-1": {"low": 0.011, "medium": 0.042, "high": 0.167},
+    m: dict(_GPT_IMAGE_2_PER_IMAGE) for m in MODEL_PRICING
 }
 
 VALID_MODELS: set[str] = set(MODEL_PRICING.keys())
@@ -58,11 +61,37 @@ VALID_MODELS: set[str] = set(MODEL_PRICING.keys())
 # The guard stays as a mechanism — put a model ID here if one ever drops support.
 MODELS_WITHOUT_TRANSPARENCY: frozenset[str] = frozenset()
 
-# gpt-image-2 rejects input_fidelity with a 400: "The model 'gpt-image-2' does not
-# support the 'input_fidelity' parameter." Per the docs it processes every image
-# input at high fidelity automatically, so the knob only exists on older models.
-# Verified live 2026-07-25.
-MODELS_WITHOUT_INPUT_FIDELITY: frozenset[str] = frozenset({"gpt-image-2"})
+# Sunburst and Flare (2.5 and 2.6) add the `xhigh` and `max` quality tiers;
+# gpt-image-2 stops at `high`. Source: image generation guide, "Size and quality options".
+MODELS_WITH_EXTENDED_QUALITY: frozenset[str] = frozenset({
+    "gpt-image-2.6-sunburst",
+    "gpt-image-2.6-flare",
+    "gpt-image-2.5-sunburst",
+    "gpt-image-2.5-flare",
+})
+
+# GPT-Image-2.6 only: `complexity` (how much the model plans before rendering) and
+# animated GIF output. 2.5 and gpt-image-2 answer "GIF output is not enabled for the
+# model …" (verified live 2026-12-07).
+GPT_IMAGE_2_6_MODELS: frozenset[str] = frozenset({"gpt-image-2.6-sunburst", "gpt-image-2.6-flare"})
+
+# GIF output limits (image generation guide, "Generate animated GIF output").
+GIF_MIN_FRAMES, GIF_MAX_FRAMES = 2, 16
+GIF_DEFAULT_FRAMES = 9
+GIF_MIN_FRAME_MS, GIF_MAX_FRAME_MS = 20, 2000
+GIF_DEFAULT_FRAME_MS = 200
+# The API renders a GIF as one sprite sheet, so frame_count x frame area must fit the
+# request pixel budget (8,294,400 px), and the API rejects some sheet layouts. Mapped
+# live on 2026-12-07 (square frames): 2 frames OK at 960x960 but not 1072x1072
+# ("No supported sheet fits 2 GIF frames"), 9 frames OK at 960x960, 16 frames OK at
+# 672x672 but not 768x768. So the per-frame area is capped at 960x960 and at a share
+# of a slightly reduced budget.
+GIF_MAX_FRAME_AREA = 960 * 960
+GIF_SHEET_BUDGET = 8_000_000
+
+# input_fidelity was removed in 1.3.0: every current model answers 400 "does not
+# support the 'input_fidelity' parameter" (verified live 2026-12-07) — they all
+# process reference images at high fidelity automatically.
 
 # The edit endpoint accepts up to 16 reference images for GPT Image models, each a
 # png/webp/jpg under 50 MB. Source: OpenAI API reference (images/edit).
@@ -128,7 +157,17 @@ class Quality(StrEnum):
     LOW = "low"
     MEDIUM = "medium"
     HIGH = "high"
+    XHIGH = "xhigh"
+    MAX = "max"
     AUTO = "auto"
+
+
+class Complexity(StrEnum):
+    """How much GPT-Image-2.6 plans before rendering (API default: high)."""
+
+    LOW = "low"
+    MEDIUM = "medium"
+    HIGH = "high"
 
 
 class Background(StrEnum):
@@ -145,13 +184,7 @@ class OutputFormat(StrEnum):
     PNG = "png"
     WEBP = "webp"
     JPEG = "jpeg"
-
-
-class InputFidelity(StrEnum):
-    """How strongly the model preserves detail from reference images (older models only)."""
-
-    HIGH = "high"
-    LOW = "low"
+    GIF = "gif"
 
 
 VALID_ASPECT_RATIOS: set[str] = {r.value for r in AspectRatio}
@@ -159,7 +192,7 @@ VALID_RESOLUTIONS: set[str] = {r.value for r in Resolution}
 VALID_QUALITIES: set[str] = {q.value for q in Quality}
 VALID_BACKGROUNDS: set[str] = {b.value for b in Background}
 VALID_OUTPUT_FORMATS: set[str] = {f.value for f in OutputFormat}
-VALID_INPUT_FIDELITY: set[str] = {f.value for f in InputFidelity}
+VALID_COMPLEXITIES: set[str] = {c.value for c in Complexity}
 
 # Supported image formats for reference images
 SUPPORTED_IMAGE_FORMATS: frozenset[str] = frozenset({".jpg", ".jpeg", ".png", ".webp"})
@@ -167,8 +200,8 @@ SUPPORTED_IMAGE_FORMATS: frozenset[str] = frozenset({".jpg", ".jpeg", ".png", ".
 # Type aliases
 AspectRatioType = Literal["1:1", "2:3", "3:2", "3:4", "4:3", "4:5", "5:4", "9:16", "16:9", "21:9"]
 ResolutionType = Literal["1K", "2K", "4K"]
-QualityType = Literal["low", "medium", "high", "auto"]
-OutputFormatType = Literal["png", "webp", "jpeg"]
+QualityType = Literal["low", "medium", "high", "xhigh", "max", "auto"]
+OutputFormatType = Literal["png", "webp", "jpeg", "gif"]
 
 
 class ConfigError(Exception):
@@ -240,6 +273,23 @@ def aspect_res_to_size(aspect_ratio: str, resolution: str) -> str:
     return f"{wi}x{hi}"
 
 
+def gif_frame_size(aspect_ratio: str, frame_count: int) -> str:
+    """Per-frame WxH for GIF output: keeps the aspect ratio, fits the sheet budget.
+
+    Examples:
+        ("1:1", 9)   -> "928x928"
+        ("1:1", 16)  -> "704x704"
+        ("16:9", 9)  -> "1248x704"
+    """
+    wr_str, hr_str = aspect_ratio.split(":")
+    ratio = float(wr_str) / float(hr_str)
+    area = min(GIF_MAX_FRAME_AREA, GIF_SHEET_BUDGET / frame_count)
+    h = math.sqrt(area / ratio)
+    w = ratio * h
+    wi, hi = int(w // 16) * 16, int(h // 16) * 16  # floor, never over the budget
+    return f"{max(16, wi)}x{max(16, hi)}"
+
+
 def validate_aspect_ratio(aspect_ratio: str) -> str:
     if aspect_ratio not in VALID_ASPECT_RATIOS:
         valid = ", ".join(sorted(VALID_ASPECT_RATIOS))
@@ -299,40 +349,61 @@ def validate_reference_path(reference_path: Path) -> Path:
     return reference_path
 
 
-def validate_input_fidelity(input_fidelity: str) -> str:
-    """Validate an input_fidelity value."""
-    if input_fidelity not in VALID_INPUT_FIDELITY:
-        valid = ", ".join(sorted(VALID_INPUT_FIDELITY))
-        raise ValueError(f"Invalid input fidelity '{input_fidelity}'. Valid options: {valid}")
-    return input_fidelity
+def validate_quality_for_model(quality: str, model: str) -> None:
+    """`xhigh` / `max` exist only on Sunburst and Flare; gpt-image-2 stops at `high`."""
+    if quality in {"xhigh", "max"} and model not in MODELS_WITH_EXTENDED_QUALITY:
+        alternatives = ", ".join(sorted(MODELS_WITH_EXTENDED_QUALITY))
+        raise ValueError(
+            f"{model} supports quality up to 'high'. For '{quality}' use one of: {alternatives}."
+        )
 
 
-def validate_input_fidelity_for_model(input_fidelity: str | None, model: str) -> None:
+def validate_complexity(complexity: str) -> str:
+    if complexity not in VALID_COMPLEXITIES:
+        valid = ", ".join(sorted(VALID_COMPLEXITIES))
+        raise ValueError(f"Invalid complexity '{complexity}'. Valid options: {valid}")
+    return complexity
+
+
+def validate_gif_options(
+    model: str,
+    output_format: str,
+    complexity: str | None,
+    frame_count: int | None,
+    frame_duration_ms: int | None,
+) -> None:
     """
-    Check that this model accepts input_fidelity at all.
+    Check the GPT-Image-2.6-only options before spending a call.
 
-    `gpt-image-2` answers a 400 ("The model 'gpt-image-2' does not support the
-    'input_fidelity' parameter") because it always processes inputs at high fidelity.
-    Catching it locally saves a round-trip and explains what to do instead.
-
-    Args:
-        input_fidelity: The requested value, or None when not set.
-        model: The target model.
+    - `complexity` and GIF output exist only on GPT-Image-2.6.
+    - `frame_count` / `frame_duration_ms` are only valid with GIF output, within the
+      documented ranges (2–16 frames, 20–2000 ms per frame).
 
     Raises:
-        ValueError: If the model cannot accept the parameter.
+        ValueError: If the combination is impossible.
     """
-    if input_fidelity is None:
-        return
+    only_26 = ", ".join(sorted(GPT_IMAGE_2_6_MODELS))
+    if complexity is not None:
+        validate_complexity(complexity)
+        if model not in GPT_IMAGE_2_6_MODELS:
+            raise ValueError(f"complexity is a GPT-Image-2.6 setting. Use --model {only_26}.")
 
-    validate_input_fidelity(input_fidelity)
+    if output_format == "gif":
+        if model not in GPT_IMAGE_2_6_MODELS:
+            raise ValueError(f"GIF output is only available on GPT-Image-2.6 ({only_26}).")
+    elif frame_count is not None or frame_duration_ms is not None:
+        raise ValueError("--frames / --frame-ms only apply to GIF output (--format gif).")
 
-    if model in MODELS_WITHOUT_INPUT_FIDELITY:
-        alternatives = ", ".join(sorted(VALID_MODELS - MODELS_WITHOUT_INPUT_FIDELITY))
+    if frame_count is not None and not GIF_MIN_FRAMES <= frame_count <= GIF_MAX_FRAMES:
         raise ValueError(
-            f"{model} does not support input_fidelity — it always processes reference "
-            f"images at high fidelity, so the parameter is redundant there. Either drop "
-            f"the flag, or use a model that accepts it ({alternatives}) via --model."
+            f"frame_count must be {GIF_MIN_FRAMES}–{GIF_MAX_FRAMES}, got {frame_count}."
+        )
+    if frame_duration_ms is not None and not (
+        GIF_MIN_FRAME_MS <= frame_duration_ms <= GIF_MAX_FRAME_MS
+    ):
+        raise ValueError(
+            f"frame_duration_ms must be {GIF_MIN_FRAME_MS}–{GIF_MAX_FRAME_MS}, "
+            f"got {frame_duration_ms}."
         )
 
 
@@ -380,13 +451,14 @@ def validate_background_for_model(background: str, model: str, output_format: st
     Two independent constraints:
       1. The model has to support transparency (all current ones do, see
          MODELS_WITHOUT_TRANSPARENCY).
-      2. Transparency needs an alpha-capable container, so jpeg is out — the API
-         answers a 400 `invalid_transparent_background_output_format`.
+      2. Transparency needs png or webp. jpeg has no alpha — the API answers a 400
+         `invalid_transparent_background_output_format`. The docs list only png/webp
+         for transparency, so gif is refused locally too.
 
     Args:
         background: "auto", "transparent" or "opaque".
         model: The target model.
-        output_format: "png", "webp" or "jpeg".
+        output_format: "png", "webp", "jpeg" or "gif".
 
     Raises:
         ValueError: If the combination is impossible, with the workaround spelled out.
@@ -402,9 +474,9 @@ def validate_background_for_model(background: str, model: str, output_format: st
             f"or generate on a flat background and remove it afterwards."
         )
 
-    if output_format == "jpeg":
+    if output_format not in {"png", "webp"}:
         raise ValueError(
-            "Transparent background requires png or webp output (jpeg has no alpha channel)."
+            f"Transparent background requires png or webp output (not {output_format})."
         )
 
 
@@ -428,7 +500,7 @@ def estimate_cost(
         cost = (in_tok * rates["in"] + out_tok * rates["out"]) / 1_000_000
         return cost, f"actual ({in_tok} in + {out_tok} out tokens)"
 
-    q = quality if quality != "auto" else "high"
+    q = quality if quality in {"low", "medium"} else "high"
     table = FALLBACK_COST.get(model, FALLBACK_COST[DEFAULT_MODEL])
     return table.get(q, table["high"]), "estimate (no usage data, ~1024x1024)"
 

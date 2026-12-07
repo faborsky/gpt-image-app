@@ -2,7 +2,7 @@
 
 [🇬🇧 English](../README.md) · [🇨🇿 Čeština](../README.cs.md) · [🇪🇸 Español](README.es.md) · [🇧🇷 Português](README.pt-BR.md) · [🇩🇪 Deutsch](README.de.md) · [🇫🇷 Français](README.fr.md) · [🇨🇳 简体中文](README.zh-CN.md) · **🇯🇵 日本語** · [🇸🇪 Svenska](README.sv.md) · [🇳🇴 Norsk](README.nb.md) · [🇩🇰 Dansk](README.da.md)
 
-OpenAI の **GPT Image** モデル（`gpt-image-2` ほか）で画像を生成する CLI です。単体生成とバッチ生成、参照画像をもとにした編集、画像の分析に対応。人が直接使うことも、Claude Code のような AI エージェントから操作することもできます。ターミナルやエージェントで画像を作り、1 枚ごとのコストを把握したい人向け。
+OpenAI の **GPT Image** モデル（`gpt-image-2.6` ほか）で画像を生成する CLI です。単体生成とバッチ生成、参照画像をもとにした編集、画像の分析に対応。人が直接使うことも、Claude Code のような AI エージェントから操作することもできます。ターミナルやエージェントで画像を作り、1 枚ごとのコストを把握したい人向け。
 
 画像はトークン単位で課金され、`high` 品質は `low` のおよそ 35 倍の料金です。この CLI は呼び出しのたびに実際のコストを表示し、どうせ API に拒否される組み合わせは課金前に止めます。
 

@@ -67,7 +67,7 @@ class TestValidateJobFile:
                         "resolution": "8K",
                         "quality": "ultra",
                         "background": "rainbow",
-                        "format": "gif",
+                        "format": "bmp",
                     }
                 ]
             },
@@ -209,24 +209,40 @@ class TestMultiReferenceJobs:
         assert any("reference image not found" in e for e in validate_job_file(job_file))
 
 
-class TestInputFidelityJobs:
-    def test_accepted_per_job_and_from_defaults(self, tmp_path: Path) -> None:
+class TestGpt26Jobs:
+    def test_complexity_and_gif_settings_per_job_and_from_defaults(self, tmp_path: Path) -> None:
         job_file = write_job(
             tmp_path,
             {
-                "defaults": {"input_fidelity": "low"},
-                "jobs": [{"prompt": "a"}, {"prompt": "b", "input_fidelity": "high"}],
+                "defaults": {"complexity": "low", "frame_count": 4},
+                "jobs": [
+                    {"prompt": "a"},
+                    {"prompt": "b", "complexity": "high", "format": "gif",
+                     "frame_count": 12, "frame_duration_ms": 120},
+                ],
             },
         )
         assert validate_job_file(job_file) == []
         jobs = parse_job_file(job_file).jobs
-        assert jobs[0].input_fidelity == "low"
-        assert jobs[1].input_fidelity == "high"
+        assert (jobs[0].complexity, jobs[0].frame_count) == ("low", 4)
+        assert (jobs[1].complexity, jobs[1].frame_count, jobs[1].frame_duration_ms) == (
+            "high", 12, 120,
+        )
+        assert jobs[1].output_format == "gif"
 
     def test_defaults_to_none(self, tmp_path: Path) -> None:
         job = parse_job_file(write_job(tmp_path, {"jobs": [{"prompt": "x"}]})).jobs[0]
-        assert job.input_fidelity is None
+        assert (job.complexity, job.frame_count, job.frame_duration_ms) == (None, None, None)
 
-    def test_rejects_invalid_value(self, tmp_path: Path) -> None:
-        job_file = write_job(tmp_path, {"jobs": [{"prompt": "x", "input_fidelity": "medium"}]})
-        assert any("input_fidelity" in e for e in validate_job_file(job_file))
+    def test_rejects_invalid_complexity_and_non_integer_frames(self, tmp_path: Path) -> None:
+        job_file = write_job(
+            tmp_path, {"jobs": [{"prompt": "x", "complexity": "max", "frame_count": "9"}]}
+        )
+        errors = validate_job_file(job_file)
+        assert any("complexity" in e for e in errors)
+        assert any("frame_count" in e for e in errors)
+
+    def test_removed_input_fidelity_is_flagged(self, tmp_path: Path) -> None:
+        # No current model accepts it (verified live 2026-12-07); old job files get told.
+        job_file = write_job(tmp_path, {"jobs": [{"prompt": "x", "input_fidelity": "high"}]})
+        assert any("no longer supported" in e for e in validate_job_file(job_file))

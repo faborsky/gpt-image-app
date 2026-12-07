@@ -2,6 +2,42 @@
 
 All notable changes to this project are documented here. Format follows [Keep a Changelog](https://keepachangelog.com/); versions follow [Semantic Versioning](https://semver.org/).
 
+## [1.3.0] — 2026-12-07
+
+### Changed
+
+- **Default model is now `gpt-image-2.6-sunburst`.** OpenAI's docs: *"For new
+  integrations, use GPT-Image-2.6 Sunburst or Flare."* Selectable via `-m`:
+  `gpt-image-2.6-sunburst`, `gpt-image-2.6-flare`, `gpt-image-2.5-sunburst`,
+  `gpt-image-2.5-flare`, `gpt-image-2`. All share the same token rates.
+- **Cost note:** at `low`, 2.6 spends ~4× the tokens of `gpt-image-2` (849 output tokens
+  = $0.026 vs ~$0.006 at ~1 MP). For volume drafts use `-m gpt-image-2 -q low`.
+
+### Added
+
+- `-q xhigh` / `-q max` on Sunburst and Flare (2.5, 2.6); rejected locally on `gpt-image-2`.
+- `-c` / `--complexity low|medium|high` (GPT-Image-2.6): how much the model plans before
+  rendering. `low` suits focused edits. No extra fee.
+- **Animated GIF output** (GPT-Image-2.6): `-f gif`, `--frames 2–16`, `--frame-ms 20–2000`.
+  Frame size is derived from `-a` and the frame count so the sprite sheet fits the request
+  pixel budget (mapped live, see `docs/api-notes.md`).
+- Batch job keys `complexity`, `frame_count`, `frame_duration_ms`.
+
+### Removed
+
+- `gpt-image-1`, `gpt-image-1.5`, `gpt-image-1-mini` — shut down by OpenAI (the API
+  answers *"The model … does not exist"*). Size snapping for their three fixed sizes went
+  with them.
+- `-if` / `--input-fidelity` and the batch key `input_fidelity` — every current model
+  rejects the parameter. `validate` flags old job files that still use it.
+
+### Verified against the live API (2026-12-07)
+
+- `gpt-image-2.6-sunburst`, `low`, transparent png, 1072×1072: RGBA, $0.0256.
+- `gpt-image-2.6-sunburst`, `low`, GIF 16:9, 6 frames: 1280×720, 6 frames, 200 ms, $0.0665.
+- `gpt-image-2.6-flare`, `low`, 1072×1072: same 849 output tokens as Sunburst.
+- `input_fidelity` → 400 on `gpt-image-2`, 2.5 and 2.6; GIF → 400 on `gpt-image-2` and 2.5.
+
 ## [1.2.0] — 2026-08-23
 
 ### Changed

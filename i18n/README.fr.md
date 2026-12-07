@@ -2,7 +2,7 @@
 
 [🇬🇧 English](../README.md) · [🇨🇿 Čeština](../README.cs.md) · [🇪🇸 Español](README.es.md) · [🇧🇷 Português](README.pt-BR.md) · [🇩🇪 Deutsch](README.de.md) · **🇫🇷 Français** · [🇨🇳 简体中文](README.zh-CN.md) · [🇯🇵 日本語](README.ja.md) · [🇸🇪 Svenska](README.sv.md) · [🇳🇴 Norsk](README.nb.md) · [🇩🇰 Dansk](README.da.md)
 
-CLI pour générer des images avec les modèles **GPT Image** d'OpenAI (`gpt-image-2` et ses cousins) : images à l'unité ou par lots, retouches à partir d'images de référence et analyse d'images. Conçu pour être piloté aussi bien par une personne que par un agent IA comme Claude Code. Pour tous ceux qui génèrent des images depuis le terminal ou via un agent et veulent savoir combien chaque image a coûté.
+CLI pour générer des images avec les modèles **GPT Image** d'OpenAI (`gpt-image-2.6` et ses cousins) : images à l'unité ou par lots, retouches à partir d'images de référence et analyse d'images. Conçu pour être piloté aussi bien par une personne que par un agent IA comme Claude Code. Pour tous ceux qui génèrent des images depuis le terminal ou via un agent et veulent savoir combien chaque image a coûté.
 
 Les images sont facturées en tokens, et la qualité `high` coûte environ 35 fois plus que `low`. Le CLI affiche le coût réel après chaque appel et bloque, avant que tu paies, les combinaisons que l'API refuserait de toute façon.
 

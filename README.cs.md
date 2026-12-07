@@ -2,7 +2,7 @@
 
 [🇬🇧 English](README.md) · **🇨🇿 Čeština** · [🇪🇸 Español](i18n/README.es.md) · [🇧🇷 Português](i18n/README.pt-BR.md) · [🇩🇪 Deutsch](i18n/README.de.md) · [🇫🇷 Français](i18n/README.fr.md) · [🇨🇳 简体中文](i18n/README.zh-CN.md) · [🇯🇵 日本語](i18n/README.ja.md) · [🇸🇪 Svenska](i18n/README.sv.md) · [🇳🇴 Norsk](i18n/README.nb.md) · [🇩🇰 Dansk](i18n/README.da.md)
 
-CLI na generování obrázků přes modely **GPT Image** od OpenAI (`gpt-image-2` a spol.). Jednotlivé obrázky i dávky, úpravy podle referenčních obrázků, rozbor obrázku. Postavené tak, aby to ovládal člověk i AI agent typu Claude Code. Pro každého, kdo generuje obrázky z terminálu nebo přes AI agenta a chce vědět, kolik který obrázek stál.
+CLI na generování obrázků přes modely **GPT Image** od OpenAI (`gpt-image-2.6` a spol.). Jednotlivé obrázky, animované GIFy i dávky, úpravy podle referenčních obrázků, rozbor obrázku. Postavené tak, aby to ovládal člověk i AI agent typu Claude Code. Pro každého, kdo generuje obrázky z terminálu nebo přes AI agenta a chce vědět, kolik který obrázek stál.
 
 Součástí je **[skill pro Claude Code](skill/INSTALL.md)**, takže tvůj agent zná ceny, kvalitativní stupně, pravidla promptování i to, co modely umí a co ne.
 
@@ -33,6 +33,7 @@ Autor: [Jindřich Fáborský](https://www.faborsky.cz) · kurz [AI First](https:
 - [Ceny](#ceny)
 - [Referenční obrázky a kompozice](#referenční-obrázky-a-kompozice)
 - [Průhlednost](#průhlednost)
+- [Animovaný GIF](#animovaný-gif)
 - [Formát batch souboru](#formát-batch-souboru)
 - [JSON výstup](#json-výstup)
 - [Jak promptovat](#jak-promptovat)
@@ -96,14 +97,16 @@ Ověř si instalaci, aniž bys cokoli utratil:
 |---|---|---|
 | `-a`, `--aspect` | `1:1` | Poměr stran |
 | `-r`, `--resolution` | `1K` | `1K`, `2K`, `4K`, namapované na konkrétní pixely |
-| `-q`, `--quality` | `high` | `low`, `medium`, `high`, `auto`. **Hlavní páka na cenu** |
-| `-m`, `--model` | `gpt-image-2` | Viz [Modely](#modely) |
+| `-q`, `--quality` | `high` | `low`, `medium`, `high`, `xhigh`, `max`, `auto`. **Hlavní páka na cenu.** `xhigh`/`max` jen Sunburst a Flare |
+| `-m`, `--model` | `gpt-image-2.6-sunburst` | Viz [Modely](#modely) |
+| `-c`, `--complexity` | výchozí API (`high`) | `low`, `medium`, `high`: kolik GPT-Image-2.6 plánuje před renderem. Bez příplatku |
 | `-b`, `--background` | `auto` | `auto`, `transparent`, `opaque` |
-| `-f`, `--format` | `png` | `png`, `webp`, `jpeg` |
+| `-f`, `--format` | `png` | `png`, `webp`, `jpeg`, `gif` (animovaný, jen GPT-Image-2.6, viz [Animovaný GIF](#animovaný-gif)) |
+| `--frames` | `9` | Jen GIF: počet snímků, 2–16 |
+| `--frame-ms` | `200` | Jen GIF: milisekundy na snímek, 20–2000 |
 | `-o`, `--output` | `./output` | Výstupní složka |
 | `-n`, `--name` | odvozeno z promptu | Vlastní název souboru, bez přípony |
 | `-ref`, `--reference` | žádná | Referenční obrázek. **Opakuj, když jich chceš víc** (max 16) |
-| `-if`, `--input-fidelity` | žádná | `high` / `low`, kolik detailu se zachová z referencí (ne na `gpt-image-2`) |
 | `--json` | vypnuto | Strojově čitelný výsledek na stdout |
 
 ```bash
@@ -113,8 +116,11 @@ Ověř si instalaci, aniž bys cokoli utratil:
 # Pak ostrá verze
 ./run.sh generate "a red bicycle against a white wall" -q high -r 2K
 
-# Široký formát na nejlevnějším modelu
-./run.sh generate "abstract gradient background, deep teal to amber" -a 21:9 -m gpt-image-1-mini -q low
+# Model na rychlé iterace
+./run.sh generate "abstract gradient background, deep teal to amber" -a 21:9 -m gpt-image-2.6-flare -q low
+
+# Animovaný GIF, 16:9, 12 snímků
+./run.sh generate "A paper boat bobbing on small waves, seamless loop, flat illustration" -f gif -a 16:9 --frames 12 -q medium
 
 # Úprava existujícího obrázku
 ./run.sh generate "Replace the background with a seamless deep navy studio backdrop. Keep the product, its label and the lighting exactly the same." -ref product.png
@@ -128,7 +134,7 @@ Soubory se jmenují `gpt_<base>_<ratio>_<resolution>_<timestamp>.<ext>`. Prefix 
 ### batch
 
 ```bash
-./run.sh batch jobs/example.json [-o ./images] [-m gpt-image-2] [-d 1.0] [--json]
+./run.sh batch jobs/example.json [-o ./images] [-m gpt-image-2.6-sunburst] [-d 1.0] [--json]
 ```
 
 Projede joby popořadě, ukazuje progress bar, hlásí chyby průběžně a na konci vypíše **celkovou cenu**. `Ctrl+C` dodělá rozdělaný obrázek a čistě skončí. Job soubor se ověří ještě před prvním voláním API, takže překlep nic nestojí.
@@ -154,16 +160,17 @@ Rozebere obrázek modelem `gpt-5.4-mini` a vrátí text, který můžeš poslat 
 
 ## Modely
 
-| Model | Velikosti | Průhlednost | Poznámka |
+| Model | Kvalita až do | GIF, `complexity` | Poznámka |
 |---|---|---|---|
-| **`gpt-image-2`** (výchozí) | libovolné šířka×výška do limitů | ano (preview, od 2026-08-20) | Vlajková loď. Nejlepší kvalita a úpravy. |
-| `gpt-image-1.5` | 3 pevné velikosti | ano | Předchozí vlajková loď. |
-| `gpt-image-1-mini` | 3 pevné velikosti | ano | Nejlevnější, dobrý na náhledy a objem. |
-| `gpt-image-1` | 3 pevné velikosti | ano | Legacy. |
+| **`gpt-image-2.6-sunburst`** (výchozí) | `max` | ano | „Detailní vizuální práce“ a přesné úpravy. OpenAI ho doporučuje pro nové integrace. |
+| `gpt-image-2.6-flare` | `max` | ano | „Rychlé iterace“. Stejná cena za token. |
+| `gpt-image-2.5-sunburst` | `max` | ne | Předchozí generace. |
+| `gpt-image-2.5-flare` | `max` | ne | Předchozí generace. |
+| `gpt-image-2` | `high` | ne | Nejlevnější obrázek na `low` (viz [Ceny](#ceny)). |
 
-`gpt-image-2` bere libovolné rozměry: obě strany násobek 16, nejdelší hrana max 3840 px, poměr mezi 1:3 a 3:1 a **minimální rozpočet zhruba 1 MP**. Poslední podmínka nikde v dokumentaci není, vyšla najevo až při ostrém testování. Proto se `-a`/`-r` mapují podle *plochy*, ne podle delší hrany. Kdyby se 16:9 v 1K počítalo podle delší hrany, vyšlo by 1024×576 (0.59 MP), což API rovnou odmítne.
+Všechny umí průhlednost a berou libovolné rozměry: obě strany násobek 16, nejdelší hrana max 3840 px, poměr mezi 1:3 a 3:1 a minimální pixelový rozpočet (dokumentace teď uvádí 655 360 px). `-a`/`-r` se mapují podle *plochy*, ne podle delší hrany, a CLI drží 1K nad ~1 MP. Kdyby se 16:9 v 1K počítalo podle delší hrany, vyšlo by 1024×576 (0.59 MP), což API odmítne.
 
-Ostatní modely berou jen `1024x1024`, `1536x1024` a `1024x1536`. Požadavek se automaticky zaokrouhlí na nejbližší z nich.
+`gpt-image-1`, `gpt-image-1.5` a `gpt-image-1-mini` jsou **vypnuté**: API odpoví „The model … does not exist“ (ověřeno 2026-12-07), takže je CLI už nenabízí.
 
 ---
 
@@ -171,7 +178,7 @@ Ostatní modely berou jen `1024x1024`, `1536x1024` a `1024x1536`. Požadavek se 
 
 Obrázky se účtují jako **tokeny**, takže CLI po každém volání hlásí **reálnou cenu z pole `usage`, které vrací API**. Když `usage` chybí, spadne to zpátky na publikovanou tabulku cen za obrázek.
 
-Publikované ceny za obrázek pro `gpt-image-2` ([zdroj](https://developers.openai.com/api/docs/guides/image-generation), ověřeno 2026-07-25):
+Publikované ceny za obrázek pro `gpt-image-2` ([zdroj](https://developers.openai.com/api/docs/guides/image-generation), ověřeno 2026-07-25). Pro 2.5 / 2.6 takovou tabulku OpenAI nezveřejňuje, jen kalkulačku:
 
 | Kvalita | 1024×1024 | 1024×1536 / 1536×1024 |
 |---|---|---|
@@ -181,12 +188,11 @@ Publikované ceny za obrázek pro `gpt-image-2` ([zdroj](https://developers.open
 
 Sazby za 1M tokenů:
 
-| Model | Vstup | Výstup |
-|---|---|---|
-| `gpt-image-2` | $8.00 | $30.00 |
-| `gpt-image-1.5` | $8.00 | $32.00 |
-| `gpt-image-1-mini` | $2.50 | $8.00 |
-| `gpt-image-1` | $10.00 | $40.00 |
+| Model | Obrazový vstup | Textový vstup | Výstup |
+|---|---|---|---|
+| všechny současné modely (2.6, 2.5, 2) | $8.00 | $5.00 | $30.00 |
+
+**Stejná sazba, jiný počet tokenů.** Změřeno 2026-12-07 na `low`, 1072×1072: GPT-Image-2.6 (Sunburst i Flare stejně) spotřeboval **849 výstupních tokenů = $0.026**, `gpt-image-2` zhruba $0.006. Na hodně levných náhledů je `-m gpt-image-2 -q low` zhruba 4× levnější. Animovaný GIF se platí za všechny snímky: 6 snímků 1280×720 na `low` stálo $0.067.
 
 **Kvalita je hlavní páka na cenu, `high` vyjde zhruba 35× dráž než `low`.** Iteruj na `low` a vítěze vyrenderuj na `high`. Větší nečtvercové formáty můžou stát o kus *míň* než čtvercové, protože výstupní tokeny kopírují i tvar, nejen plochu.
 
@@ -226,13 +232,9 @@ Referenční obrázky se účtují jako **vstupní obrazové tokeny**, takže ko
 
 Počítej s tím: batch dvaceti kompozic je blíž $0.50 než $0.13, a to ještě na `low`.
 
-### input_fidelity
+### input_fidelity zmizelo (1.3.0)
 
-`-if high` / `-if low` řídí, jak silně se zachová detail z reference. Funguje to ale jen na `gpt-image-1`, `gpt-image-1.5` a `gpt-image-1-mini`. **`gpt-image-2` to odmítne** (`400`), protože vstupy zpracovává vždycky ve vysoké věrnosti. CLI to odchytí lokálně a řekne ti to.
-
-Na modelech, které to berou, je to zároveň páka na cenu: `high` spotřebovalo **4791** tokenů proti **618** u `low` na stejné úpravě.
-
-U kompozice ze dvou referencí na `gpt-image-2` model neuposlechl výslovný pokyn zachovat jemný detail povrchu („keep the ripeness spots exactly as they are“). Tvar a barva přežily, jemná kresba ne. Věrnost se na tomhle modelu zvednout nedá, takže úpravy, které stojí na zachování jemného detailu, můžou dopadnout líp na `gpt-image-1.5` s `-if high`.
+Všechny současné modely zpracovávají reference ve vysoké věrnosti a `input_fidelity` odmítnou s `400`. Modely, které ho braly (`gpt-image-1*`), jsou vypnuté, takže flag `-if` zmizel. Na cílené úpravy zkus místo něj `-c low` (GPT-Image-2.6): podle OpenAI se nižší complexity hodí na úpravy typu výměna pozadí nebo cedule, vyšší může zanést nechtěné změny.
 
 ---
 
@@ -248,14 +250,33 @@ U kompozice ze dvou referencí na `gpt-image-2` model neuposlechl výslovný pok
 **Průhlednost potřebuje formát s alfa kanálem**, takže jen `-f png` nebo `-f webp`. `-f jpeg` skončí odmítnutím, a to lokálně, ještě než odejde jakékoli volání:
 
 ```
-Transparent background requires png or webp output (jpeg has no alpha channel).
+Transparent background requires png or webp output (not jpeg).
 ```
 
 Kdyby to přesto odešlo, vrátí se `400 invalid_transparent_background_output_format`.
 
-**Ověřeno naživo 2026-08-23** na `gpt-image-2`: PNG i WebP se vrací jako opravdové RGBA s plně průhlednými pixely (alfa 0 v rozích, neprůhledný objekt), a to u `generate` i u úprav s `-ref`. A protože `gpt-image-2` bere i libovolné rozměry, dá se teď mít průhlednost *a zároveň* nestandardní velikost v jednom volání, třeba 1072×1072 nebo 16:9 ve 2K. Starší modely to neumí.
+**Ověřeno naživo 2026-08-23** na `gpt-image-2`: PNG i WebP se vrací jako opravdové RGBA s plně průhlednými pixely (alfa 0 v rozích, neprůhledný objekt), a to u `generate` i u úprav s `-ref`. A protože `gpt-image-2` bere i libovolné rozměry, dá se teď mít průhlednost *a zároveň* nestandardní velikost v jednom volání, třeba 1072×1072 nebo 16:9 ve 2K. **Znovu ověřeno 2026-12-07** na `gpt-image-2.6-sunburst` (výchozí): PNG přišlo jako RGBA, alfa 0 v rozích.
 
-U automatizace pamatuj na to, že je to pořád preview: chování se ještě může změnit. Pojistka v CLI je proto datová (`MODELS_WITHOUT_TRANSPARENCY` v `config.py`), kdyby některý model podporu ztratil.
+Pojistka v CLI je datová (`MODELS_WITHOUT_TRANSPARENCY` v `config.py`), kdyby některý model podporu ztratil.
+
+---
+
+## Animovaný GIF
+
+GPT-Image-2.6 (Sunburst i Flare) umí vrátit **animovaný GIF**. V promptu popiš objekt, pohyb a smyčku:
+
+```bash
+./run.sh generate "A paper boat bobbing on small waves, returns to its starting pose, seamless loop, flat illustration" \
+  -f gif -a 16:9 --frames 9 --frame-ms 150 -q medium
+```
+
+- `--frames` 2–16 (výchozí 9), `--frame-ms` 20–2000 na snímek (výchozí 200). `-r` se u GIFu ignoruje.
+- API skládá všechny snímky do **jednoho sprite sheetu** pod pixelovým rozpočtem požadavku (~8,3 MP). Čím víc snímků, tím menší snímek: CLI drží poměr stran a velikost dopočítá samo (1:1 → 928×928 při 9 snímcích, 704×704 při 16; 16:9 → 1280×720 do 8 snímků). Zmapováno naživo: 2 snímky 1072×1072 API odmítlo („No supported sheet fits“), 16 snímků 768×768 taky.
+- Přidej `-ref` obrázky, když chceš animaci vést ze statických podkladů.
+- Bez průhlednosti a bez nastavení komprese. Cena roste se snímky (6 snímků 1280×720, `low`: $0.067).
+- Ověřeno naživo 2026-12-07: 6 snímků, 1280×720, 200 ms, nekonečná smyčka.
+
+GPT-Image-2.6 umí i výstup do SVG. CLI ho nenabízí: API vyrenderuje rastrovou předlohu a autorský model ji obkreslí do SVG, potřebuje to zvláštní přístup projektu a v ceně jsou tokeny druhého modelu.
 
 ---
 
@@ -284,7 +305,7 @@ U automatizace pamatuj na to, že je to pořád preview: chování se ještě m�
 }
 ```
 
-`defaults` je volitelný a platí pro každý job. Každý job **musí** mít `prompt`. Volitelné přepisy jsou `output_name`, `aspect_ratio`, `resolution`, `quality`, `background`, `format` a `reference_path`. Funkční příklad je v [`jobs/example.json`](jobs/example.json).
+`defaults` je volitelný a platí pro každý job. Každý job **musí** mít `prompt`. Volitelné přepisy jsou `output_name`, `aspect_ratio`, `resolution`, `quality`, `background`, `format`, `complexity`, `frame_count`, `frame_duration_ms` a `reference_path`. Funkční příklad je v [`jobs/example.json`](jobs/example.json).
 
 ---
 
@@ -299,17 +320,20 @@ U automatizace pamatuj na to, že je to pořád preview: chování se ještě m�
 ```json
 {
   "success": true,
-  "output_path": "/path/to/output/gpt_a_lake_at_dawn_1x1_1K_20260725_120000.png",
-  "model": "gpt-image-2",
+  "output_path": "/path/to/output/gpt_a_lake_at_dawn_1x1_1K_20261207_125405.png",
+  "model": "gpt-image-2.6-sunburst",
   "aspect_ratio": "1:1",
   "resolution": "1K",
   "size": "1072x1072",
-  "quality": "high",
+  "quality": "low",
   "format": "png",
   "background": "auto",
-  "cost_usd": 0.2113,
-  "cost_source": "actual (32 in + 7040 out tokens)",
-  "attempts": 1
+  "cost_usd": 0.0256,
+  "cost_source": "actual (18 in + 849 out tokens)",
+  "attempts": 1,
+  "reference_count": 0,
+  "complexity": null,
+  "frame_count": null
 }
 ```
 
@@ -353,12 +377,11 @@ Takže když na textu záleží:
 
 ### Identita a kompozice
 
-U úprav, kde musí zůstat zachovaná podoba, vyjmenuj výslovně, co se nesmí měnit, a opakuj to každé kolo. U kompozice řekni jasně, který prvek se přesouvá kam. A pozor, `input_fidelity` na `gpt-image-2` neplatí, jeho výstup je ve vysoké věrnosti už z principu.
+U úprav, kde musí zůstat zachovaná podoba, vyjmenuj výslovně, co se nesmí měnit, a opakuj to každé kolo. U kompozice řekni jasně, který prvek se přesouvá kam. Všechny současné modely zpracovávají reference ve vysoké věrnosti už z principu; na GPT-Image-2.6 drží `-c low` cílené úpravy, aby neujížděly.
 
 ### Známé slabiny
 
 - Přesné umístění textu a jeho čitelnost, hlavně u malého nebo hustého textu.
-- Průhlednost na `gpt-image-2` je pořád **preview** (viz [Průhlednost](#průhlednost)).
 - Moderace obsahu může prompt odmítnout. Parametr `moderation` (`auto`/`low`) tohle CLI zatím ven nevystavuje.
 
 ---
@@ -372,7 +395,7 @@ Jak se chová tohle CLI:
 - **429 a 5xx** → zopakuje se až 3×, exponenciální backoff **plus jitter**, strop 60 s. OpenAI jitter výslovně doporučuje a obrázkový endpoint občas vrací pětistovky. Při vývoji téhle verze vracel 500 pro všechny modely delší dobu.
 - **400 / 401 / 403 / 404** → okamžitá chyba. Opakovat neplatný požadavek nebo špatný klíč jen žere čas a kvótu.
 - **Odmítnutí moderací** → nahlásí se jako `Content filtered` a nikdy se neopakuje.
-- **Nemožné kombinace parametrů** (průhledný JPEG, `input_fidelity` na `gpt-image-2`) → odmítnou se lokálně, ještě než odejde volání.
+- **Nemožné kombinace parametrů** (průhledný JPEG, GIF na modelu, který ho neumí, `xhigh` na `gpt-image-2`) → odmítnou se lokálně, ještě než odejde volání.
 - **Batch** čeká `--delay` sekund mezi obrázky. Zvedni to, když narážíš na IPM limity.
 
 ---
@@ -415,7 +438,11 @@ Poznámky k architektuře, které potřebuje AI agent, jsou v **[CLAUDE.md](CLAU
 
 **`Transparent background requires png or webp output`**: `-b transparent` spolu s `-f jpeg`. Změň formát, viz [Průhlednost](#průhlednost).
 
-**`below the current minimum pixel budget`**: do API dorazila velikost pod ~1 MP. Mapování `-a`/`-r` tomuhle předchází, takže když to vidíš, velikost přišla odjinud.
+**`GIF frames exceed the total request pixel budget`** / **`No supported sheet fits`**: sniž `--frames` nebo použij `-a 1:1`.
+
+**`The model '…' does not exist`**: modely `gpt-image-1*` jsou vypnuté, vyber model z [Modely](#modely).
+
+**`below the current minimum pixel budget`**: do API dorazila velikost pod minimem. Mapování `-a`/`-r` tomuhle předchází, takže když to vidíš, velikost přišla odjinud.
 
 **Chyby 500 na každém požadavku**: výpadek na straně OpenAI, ne tvoje nastavení. CLI to zkouší znovu s backoffem, stav najdeš na [status.openai.com](https://status.openai.com).
 
